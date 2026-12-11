@@ -10,7 +10,7 @@ const TZ = 'America/Sao_Paulo';
 const parser = new Parser({
   timeout: 20000,
   headers: {
-    'User-Agent': 'Mozilla/5.0 (compatible; CentralNoticias/3.22.5)',
+    'User-Agent': 'Mozilla/5.0 (compatible; CentralNoticias/3.22.6)',
     'Accept': 'application/rss+xml, application/xml, text/xml, */*'
   },
   customFields: {
@@ -76,7 +76,50 @@ const STJ_EXTRA_SOURCES = [
   {name:'Amado Mundo', domains:['amadomundo.com']},
   {name:'Correio da Manhã', domains:['correiodamanha.com.br']},
   {name:'Broadcast', domains:['broadcast.com.br']},
-  {name:'Direito Global', domains:['direitoglobal.com.br']}
+  {name:'Direito Global', domains:['direitoglobal.com.br']},
+  {name:"Jurinews", domains:["jurinews.com.br"]},
+  {name:"Juristas", domains:["juristas.com.br"]},
+  {name:"O Antagonista", domains:["oantagonista.com.br"]},
+  {name:"Crusoé", domains:["crusoe.com.br"]},
+  {name:"Money Times", domains:["moneytimes.com.br"]},
+  {name:"IstoÉ Dinheiro", domains:["istoedinheiro.com.br"]},
+  {name:"Brasil de Fato", domains:["brasildefato.com.br"]},
+  {name:"Brasil 247", domains:["brasil247.com"]},
+  {name:"Carta de Notícias", domains:["cartadenoticias.com.br"]},
+  {name:"Agência Pública", domains:["apublica.org"]},
+  {name:"The Brazilian Report", domains:["brazilian.report"]},
+  {name:"Brazil Journal", domains:["braziljournal.com"]},
+  {name:"Bahia Notícias", domains:["bahianoticias.com.br"]},
+  {name:"Correio", domains:["correio24horas.com.br"]},
+  {name:"A Tarde", domains:["atarde.com.br"]},
+  {name:"Diário do Nordeste", domains:["diariodonordeste.verdesmares.com.br"]},
+  {name:"Jornal do Commercio", domains:["jc.ne10.uol.com.br"]},
+  {name:"Diario de Pernambuco", domains:["diariodepernambuco.com.br"]},
+  {name:"Gazeta de Alagoas", domains:["gazetadealagoas.com.br"]},
+  {name:"Cada Minuto", domains:["cadaminuto.com.br"]},
+  {name:"Tribuna do Norte", domains:["tribunadonorte.com.br"]},
+  {name:"O Popular", domains:["opopular.com.br"]},
+  {name:"Jornal Opção", domains:["jornalopcao.com.br"]},
+  {name:"Diário de Goiás", domains:["diariodegoias.com.br"]},
+  {name:"RDNews", domains:["rdnews.com.br"]},
+  {name:"Gazeta Digital", domains:["gazetadigital.com.br"]},
+  {name:"Campo Grande News", domains:["campograndenews.com.br"]},
+  {name:"A Gazeta", domains:["agazeta.com.br"]},
+  {name:"Zero Hora / GZH", domains:["gauchazh.clicrbs.com.br"]},
+  {name:"Correio do Povo", domains:["correiodopovo.com.br"]},
+  {name:"Bem Paraná", domains:["bemparana.com.br"]},
+  {name:"ND Mais", domains:["ndmais.com.br"]},
+  {name:"Diário do Pará", domains:["diariodopara.com.br"]},
+  {name:"O Liberal", domains:["oliberal.com"]},
+  {name:"A Crítica", domains:["acritica.com"]},
+  {name:"Imirante", domains:["imirante.com"]},
+  {name:"Cidadeverde.com", domains:["cidadeverde.com"]},
+  {name:"Jornal da Paraíba", domains:["jornaldaparaiba.com.br"]},
+  {name:"Jornal de Brasília", domains:["jornaldebrasilia.com.br"]},
+  {name:"Diário do Poder", domains:["diariodopoder.com.br"]},
+  {name:"Congresso em Foco", domains:["congressoemfoco.com.br"]},
+  {name:"GPS Brasília", domains:["gpsbrasilia.com.br"]},
+  {name:"Brasília Capital", domains:["brasiliacapital.com.br"]}
 ];
 
 const STJ_SOURCES = [...SOURCES, ...STJ_EXTRA_SOURCES.filter(extra =>
@@ -244,7 +287,50 @@ const STJ_SMART_SITE_DOMAINS = [
   'terra.com.br','sbtnews.sbt.com.br','jovempan.com.br','band.com.br',
   'exame.com','infomoney.com.br',
   'folhadematogrosso.com.br','midiamax.com.br','extra.globo.com','intercept.com.br','piaui.uol.com.br',
-  'amadomundo.com','correiodamanha.com.br','broadcast.com.br','direitoglobal.com.br'
+  'amadomundo.com','correiodamanha.com.br','broadcast.com.br','direitoglobal.com.br',
+  "jurinews.com.br",
+  "juristas.com.br",
+  "oantagonista.com.br",
+  "crusoe.com.br",
+  "moneytimes.com.br",
+  "istoedinheiro.com.br",
+  "brasildefato.com.br",
+  "brasil247.com",
+  "cartadenoticias.com.br",
+  "apublica.org",
+  "brazilian.report",
+  "braziljournal.com",
+  "bahianoticias.com.br",
+  "correio24horas.com.br",
+  "atarde.com.br",
+  "diariodonordeste.verdesmares.com.br",
+  "jc.ne10.uol.com.br",
+  "diariodepernambuco.com.br",
+  "gazetadealagoas.com.br",
+  "cadaminuto.com.br",
+  "tribunadonorte.com.br",
+  "opopular.com.br",
+  "jornalopcao.com.br",
+  "diariodegoias.com.br",
+  "rdnews.com.br",
+  "gazetadigital.com.br",
+  "campograndenews.com.br",
+  "agazeta.com.br",
+  "gauchazh.clicrbs.com.br",
+  "correiodopovo.com.br",
+  "bemparana.com.br",
+  "ndmais.com.br",
+  "diariodopara.com.br",
+  "oliberal.com",
+  "acritica.com",
+  "imirante.com",
+  "cidadeverde.com",
+  "jornaldaparaiba.com.br",
+  "jornaldebrasilia.com.br",
+  "diariodopoder.com.br",
+  "congressoemfoco.com.br",
+  "gpsbrasilia.com.br",
+  "brasiliacapital.com.br"
 ];
 
 const SMART_SAFETY_TERMS = {
@@ -366,7 +452,7 @@ async function getArticleText(url='', editorialOnly=false){
       redirect:'follow',
       signal:AbortSignal.timeout(5500),
       headers:{
-        'User-Agent':'Mozilla/5.0 (compatible; CentralNoticias/3.22.5)',
+        'User-Agent':'Mozilla/5.0 (compatible; CentralNoticias/3.22.6)',
         'Accept':'text/html,application/xhtml+xml'
       }
     });
@@ -538,7 +624,7 @@ async function loadDirectFeed(feed) {
   try {
     const response = await fetch(feed.url, {
       headers: {
-        'User-Agent':'Mozilla/5.0 (compatible; CentralNoticias/3.22.5)',
+        'User-Agent':'Mozilla/5.0 (compatible; CentralNoticias/3.22.6)',
         'Accept':'application/rss+xml, application/xml, text/xml, */*'
       }
     });
@@ -729,7 +815,7 @@ async function getOriginalPublishedTime(url, fallback) {
       redirect: 'follow',
       signal: controller.signal,
       headers: {
-        'User-Agent':'Mozilla/5.0 (compatible; CentralNoticias/3.22.5)',
+        'User-Agent':'Mozilla/5.0 (compatible; CentralNoticias/3.22.6)',
         'Accept':'text/html,application/xhtml+xml'
       }
     });
@@ -923,7 +1009,7 @@ function feedUrl(query) {
 async function loadFeed(query) {
   const response = await fetch(feedUrl(query), {
     headers: {
-      'User-Agent':'Mozilla/5.0 (compatible; CentralNoticias/3.22.5)',
+      'User-Agent':'Mozilla/5.0 (compatible; CentralNoticias/3.22.6)',
       'Accept':'application/rss+xml, application/xml, text/xml, */*'
     }
   });
@@ -1178,7 +1264,7 @@ async function getCoverInfo(newspaper, force=false) {
     const response = await fetch(newspaper.page, {
       redirect:'follow',
       headers:{
-        'User-Agent':'Mozilla/5.0 (compatible; CentralNoticias/3.22.5)',
+        'User-Agent':'Mozilla/5.0 (compatible; CentralNoticias/3.22.6)',
         'Accept':'text/html,application/xhtml+xml'
       }
     });
@@ -1233,7 +1319,7 @@ app.get('/api/cover-image/:id', async (req,res)=>{
     const response = await fetch(info.imageUrl, {
       redirect:'follow',
       headers:{
-        'User-Agent':'Mozilla/5.0 (compatible; CentralNoticias/3.22.5)',
+        'User-Agent':'Mozilla/5.0 (compatible; CentralNoticias/3.22.6)',
         'Referer':newspaper.page,
         'Accept':'image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8'
       }
@@ -1348,7 +1434,7 @@ app.post('/api/refresh',async(req,res)=>{
 });
 
 app.get('/api/status',(_,res)=>{
-  res.json({version:'3.22.5',now:new Date().toISOString(),modules:diagnostics});
+  res.json({version:'3.22.6',now:new Date().toISOString(),modules:diagnostics});
 });
 
 
@@ -2713,11 +2799,11 @@ app.get('/api/newsletter/:client/:period',async(req,res)=>{
   }
   res.json({client:client.id,clientName:client.name,period,text:lines.join('\n'),generatedAt:now.toISOString(),sections:sections.length,count:sections.reduce((n,s)=>n+s.items.length,0)});
 });
-app.get('/health',(_,res)=>res.json({ok:true,version:'3.22.5',now:new Date().toISOString()}));
+app.get('/health',(_,res)=>res.json({ok:true,version:'3.22.6',now:new Date().toISOString()}));
 app.get('*',(_,res)=>res.sendFile(path.join(__dirname,'public','index.html')));
 
 app.listen(PORT,()=>{
-  console.log(`Central de Notícias v3.22.5 ativa na porta ${PORT}`);
+  console.log(`Central de Notícias v3.22.6 ativa na porta ${PORT}`);
   ['stf','stj','judiciario','saude'].forEach(m=>fetchModule(m,true));
   setInterval(()=>['stf','stj','judiciario','saude'].forEach(m=>fetchModule(m,true)),CACHE_TTL_MS);
 });
