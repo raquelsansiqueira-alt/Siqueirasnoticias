@@ -55,45 +55,50 @@ async function loadConfig(){
   document.querySelector('#sourcesText').textContent = config.sources.join(', ') + '.';
   renderHomeSources();
 
-  ministerFilters.addEventListener('click', e=>{
-    const btn = e.target.closest('.filter');
-    if(!btn) return;
-    ministerFilters.querySelectorAll('.filter').forEach(b=>b.classList.remove('active'));
-    btn.classList.add('active');
-    currentMinister = btn.dataset.minister || '';
-    ministerFilters.dataset.tag = btn.dataset.tag || '';
+  ministerFilters.addEventListener('change', e=>{
+    if(e.target.id !== 'panelCategorySelect') return;
+    const opt=e.target.selectedOptions[0];
+    currentMinister=opt.dataset.minister || '';
+    ministerFilters.dataset.tag=opt.dataset.tag || '';
+    ministerFilters.dataset.health=opt.dataset.health || '';
+    if(currentModule==='geral') currentGeneralFilter=opt.dataset.general || '';
     loadNews();
+  });
+  ministerFilters.addEventListener('click', e=>{
+    if(!e.target.closest('#clearPanelCategory')) return;
+    const select=ministerFilters.querySelector('select');
+    if(select){select.selectedIndex=0;select.dispatchEvent(new Event('change',{bubbles:true}));}
   });
 }
 
 function renderMinisterFilters(){
-  currentMinister = '';
-  ministerFilters.dataset.tag = '';
-
-  if(currentModule === 'stf'){
-    ministerFilters.innerHTML = `
-      <button class="filter active" data-minister="">Todos</button>
-      <button class="filter" data-tag="STF">STF</button>
-      <button class="filter" data-tag="CNJ">CNJ</button>
-      ${config.ministers.map(m=>`<button class="filter" data-minister="${escapeHtml(m.name)}">${escapeHtml(m.name)}</button>`).join('')}
-    `;
-    ministerFilters.classList.remove('hidden');
-    return;
+  currentMinister='';
+  ministerFilters.dataset.tag='';
+  ministerFilters.dataset.health='';
+  const sorted=arr=>[...arr].sort((a,b)=>a.name.localeCompare(b.name,'pt-BR'));
+  const option=(label,key='',value='')=>`<option ${key ? `data-${key}="${escapeHtml(value)}"` : ''}>${escapeHtml(label)}</option>`;
+  let opts=[option('Todos os assuntos')];
+  let label='Filtrar por assunto';
+  if(currentModule==='stf'||currentModule==='stj'){
+    label='Filtrar por ministro ou instituição';
+    opts=[option('Todos')];
+    const ministers=currentModule==='stf'?config.ministers:config.stjMinisters;
+    const president=(ministers||[]).find(m=>m.president);
+    if(president) opts.push(option('Presidente • '+president.name,'minister',president.name));
+    if(currentModule==='stf') for(const t of ['STF','CNJ']) opts.push(option(t,'tag',t));
+    for(const m of sorted((ministers||[]).filter(m=>!m.president))) opts.push(option(m.name,'minister',m.name));
+  }else if(currentModule==='geral'){
+    label='Filtrar por categoria';
+    opts=[option('Todas as categorias')];
+    for(const b of generalControls.querySelectorAll('[data-general-filter]')) if(b.dataset.generalFilter) opts.push(option(b.textContent.trim(),'general',b.dataset.generalFilter));
+  }else if(currentModule==='judiciario'){
+    for(const t of ['Ajufe','CNJ','STF','STJ']) opts.push(option(t,'tag',t));
+    for(const m of sorted([...(config.ministers||[]),...(config.stjMinisters||[])])) opts.push(option(m.name,'minister',m.name));
+  }else if(currentModule==='saude'){
+    for(const t of [...(config.healthFilters||[])].sort((a,b)=>a.localeCompare(b,'pt-BR'))) opts.push(option(t,'health',t));
   }
-
-  if(currentModule === 'stj'){
-    const president = (config.stjMinisters || []).find(m=>m.president);
-    const others = (config.stjMinisters || []).filter(m=>!m.president);
-    ministerFilters.innerHTML = `
-      <button class="filter active" data-minister="">Todos</button>
-      ${president ? `<button class="filter" data-minister="${escapeHtml(president.name)}">Presidente • ${escapeHtml(president.name)}</button>` : ''}
-      ${others.map(m=>`<button class="filter" data-minister="${escapeHtml(m.name)}">${escapeHtml(m.name)}</button>`).join('')}
-    `;
-    ministerFilters.classList.remove('hidden');
-    return;
-  }
-
-  ministerFilters.classList.add('hidden');
+  ministerFilters.innerHTML=`<div style="display:flex;align-items:end;gap:10px;flex-wrap:wrap;width:100%"><label style="display:grid;gap:5px;max-width:100%;flex:0 1 420px;font-weight:600">${label}<select id="panelCategorySelect" style="width:100%;min-width:0;padding:12px;border:1px solid #d9dde3;border-radius:12px;background:white;color:#141d29;font:inherit">${opts.join('')}</select></label><button type="button" class="filter" id="clearPanelCategory">Limpar filtro</button></div>`;
+  ministerFilters.classList.remove('hidden');
 }
 
 
@@ -101,7 +106,7 @@ function renderMinisterFilters(){
 const newsHistory = new Map();
 let newsRequest = 0;
 function newsScope(){
-  return JSON.stringify([currentModule,currentSearchValue(),currentMinister,ministerFilters.dataset.tag || '',currentGeneralFilter]);
+  return JSON.stringify([currentModule,currentSearchValue(),currentMinister,ministerFilters.dataset.tag || '',ministerFilters.dataset.health || '',currentGeneralFilter]);
 }
 function newsKey(n){
   try {
@@ -153,7 +158,7 @@ async function loadNews(){
     }else{
       const minister = encodeURIComponent(currentMinister);
       const tag = encodeURIComponent(ministerFilters.dataset.tag || '');
-      res = await fetch(`/api/news?module=${currentModule}&q=${q}&minister=${minister}&tag=${tag}`);
+      res = await fetch(`/api/news?module=${currentModule}&q=${q}&minister=${minister}&tag=${tag}&health=${encodeURIComponent(ministerFilters.dataset.health || '')}`);
     }
 
     if(!res.ok) throw new Error('Falha na coleta');
@@ -253,7 +258,7 @@ document.querySelectorAll('[data-open]').forEach(btn => btn.addEventListener('cl
   document.querySelector('#panelTitle').textContent = labels[currentModule][0];
   document.querySelector('#panelEyebrow').textContent = labels[currentModule][1];
   boletimControls.classList.toggle('hidden', currentModule !== 'judiciario');
-  generalControls.classList.toggle('hidden', currentModule !== 'geral');
+  generalControls.classList.add('hidden');
   generalEditionControls.classList.toggle('hidden', currentModule !== 'geral');
   currentGeneralFilter = '';
   if(currentModule === 'geral'){
@@ -413,6 +418,7 @@ async function generateModuleBulletin(){
     if(q) p.set('q',q);
     if(currentMinister) p.set('minister',currentMinister);
     if(ministerFilters.dataset.tag) p.set('tag',ministerFilters.dataset.tag);
+    if(ministerFilters.dataset.health) p.set('health',ministerFilters.dataset.health);
 
     const r=await fetch('/api/news?'+p.toString());
     if(!r.ok) throw new Error('Não foi possível carregar as notícias.');
@@ -604,6 +610,7 @@ function tally(items,fn){const counts=new Map();for(const n of items)for(const k
 function ranking(title,rows){return `<h3>${title}</h3>${rows.length?rows.map(([k,v])=>`<div style="margin:8px 0">${escapeHtml(k)} — ${v}<div style="height:6px;background:currentColor;opacity:.45;width:${100*v/rows[0][1]}%"></div></div>`).join(''):'<p>Sem dados disponíveis.</p>'}`;}
 function refreshDashboard(){
  if(!currentModule)return;
+ if(dashboard.contains(document.activeElement)&&document.activeElement.id==='clientAdvanced')return;
  const s=clientState(), items=dashboardItems, today=new Date().toLocaleDateString('pt-BR',{timeZone:'America/Sao_Paulo'});
  const todays=items.filter(n=>n.publishedAt&&new Date(n.publishedAt).toLocaleDateString('pt-BR',{timeZone:'America/Sao_Paulo'})===today);
  const tabs=['Visão geral','Notícias','Favoritos','Estatísticas','Boletins','Fontes','Status'];
@@ -617,7 +624,7 @@ function refreshDashboard(){
  body=`<h3>Fontes cadastradas</h3><p>${(config.panelSources?.[currentModule]||[]).length} veículos</p><ul>${(config.panelSources?.[currentModule]||[]).map(n=>`<li><a href="${escapeHtml(n.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(n.name)}</a></li>`).join('')}</ul>`;
  }else if(dashboardTab==='Status')body='<p id="clientStatus">Consultando status da coleta…</p>';
  else if(dashboardTab==='Boletins')body=`<h3>Boletim — ${escapeHtml(labels[currentModule][0])}</h3><p>${chosen.length} matérias selecionadas</p><div style="white-space:pre-wrap">${escapeHtml(clientText(chosen))}</div>`;
- else body=`<div class="actions">${['Todas','Novas','Não lidas','Prioritárias','Semelhantes'].map(f=>btn(f,'filter:'+f)).join('')}<input id="clientAdvanced" placeholder="Termos separados por vírgula (todos)" value="${escapeHtml(s.advanced||'')}"></div>`;
+ else body=`<div class="actions">${['Todas','Novas','Não lidas','Prioritárias','Semelhantes'].map(f=>btn(f,'filter:'+f)).join('')}${btn(s.advancedOpen?'Busca avançada ▴':'Busca avançada ▾'+(s.advanced?' (ativa)':''),'advanced:toggle')}</div>${s.advancedOpen?`<div style="margin:12px 0;padding:12px;border:1px solid #e0e2e6;border-radius:12px;display:grid;gap:8px"><label for="clientAdvanced" style="font-weight:600">Palavras-chave</label><input id="clientAdvanced" style="box-sizing:border-box;width:100%;min-width:0;padding:12px;border:1px solid #d9dce1;border-radius:10px;font:inherit;color:inherit;background:#fff" placeholder="Ex.: STJ, julgamento, decisão" value="${escapeHtml(s.advancedDraft??s.advanced??'')}"><small>Separe os termos por vírgula. Todos os termos devem aparecer na matéria.</small><div class="actions" style="flex-wrap:wrap">${btn('Limpar','advanced:clear')}${btn('Aplicar filtros','advanced:apply')}</div></div>`:''}`;
  dashboard.innerHTML=`<h2>Central de monitoramento — ${escapeHtml(labels[currentModule][0])}</h2><div class="actions" style="display:flex;flex-wrap:wrap;gap:6px">${tabs.map(t=>`<button class="filter ${t===dashboardTab?'active':''}" data-tool="tab:${t}">${t}</button>`).join('')}</div><article class="news-card">${body}<div class="actions" style="flex-wrap:wrap">${btn('Selecionar visíveis','select')}${btn('Limpar seleção','clear')}${btn('Copiar selecionadas','copy')}${btn('WhatsApp','whatsapp')}${btn('Excel (CSV)','csv')}${btn('PDF / imprimir','pdf')}<span>${chosen.length} selecionadas</span></div></article>`;
  const show=['Notícias','Favoritos'].includes(dashboardTab); list.style.display=show?'':'none';
  let visible=dashboardTab==='Favoritos'?Object.values(s.favorites):items;
@@ -631,7 +638,8 @@ function refreshDashboard(){
 }
 function clientText(items){return items.map(n=>`${n.source} | ${n.title}\n${n.url||''}`).join('\n\n');}
 function downloadClient(text,type,name){const u=URL.createObjectURL(new Blob([text],{type}));const a=document.createElement('a');a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);}
-dashboard.addEventListener('change',e=>{if(e.target.id==='clientAdvanced'){clientState().advanced=e.target.value;refreshDashboard();}});
-dashboard.addEventListener('click',async e=>{const b=e.target.closest('[data-tool]');if(!b||!currentModule)return;const a=b.dataset.tool,s=clientState();if(a.startsWith('tab:')){dashboardTab=a.slice(4);dashboardFilter='Todas';}else if(a.startsWith('filter:'))dashboardFilter=a.slice(7);else if(a==='select'){for(const n of (list._items||[])){s.selection[newsKey(n)]=n;}s.selected=Object.keys(s.selection);}else if(a==='clear'){s.selection={};s.selected=[];}else{const items=Object.values(s.selection);if(!items.length){alert('Selecione notícias primeiro.');return;}if(a==='copy'){try{await navigator.clipboard.writeText(clientText(items));}catch{alert('Não foi possível copiar.');}}if(a==='whatsapp')window.open('https://wa.me/?text='+encodeURIComponent(clientText(items)),'_blank','noopener');if(a==='csv'){const cell=v=>'"'+String(v??'').replace(/^[=+\-@\t\r]/,"'$&").replace(/"/g,'""')+'"';downloadClient('\ufeff'+[['Veículo','Título','Data','Link'],...items.map(n=>[n.source,n.title,brDate(n.publishedAt),n.url])].map(r=>r.map(cell).join(';')).join('\r\n'),'text/csv;charset=utf-8',currentModule+'-clipping.csv');}if(a==='pdf'){const w=window.open('','_blank');if(!w){alert('Permita pop-ups para imprimir.');return;}w.document.write('<!doctype html><meta charset="utf-8"><title>Clipping</title><h1>'+escapeHtml(labels[currentModule][0])+'</h1>'+items.map(n=>'<article><h3>'+escapeHtml(n.title)+'</h3><p>'+escapeHtml(n.source)+' · '+escapeHtml(brDate(n.publishedAt))+'</p><p>'+escapeHtml(n.url)+'</p></article>').join(''));w.document.close();w.print();}}refreshDashboard();});
+dashboard.addEventListener('input',e=>{if(e.target.id==='clientAdvanced'&&currentModule)clientState().advancedDraft=e.target.value;});
+dashboard.addEventListener('keydown',e=>{if(e.target.id==='clientAdvanced'&&e.key==='Enter'&&currentModule){e.preventDefault();const s=clientState();s.advanced=e.target.value.trim();s.advancedDraft=s.advanced;s.advancedOpen=false;e.target.blur();refreshDashboard();}});
+dashboard.addEventListener('click',async e=>{const b=e.target.closest('[data-tool]');if(!b||!currentModule)return;const a=b.dataset.tool,s=clientState();if(a.startsWith('tab:')){dashboardTab=a.slice(4);dashboardFilter='Todas';}else if(a.startsWith('filter:'))dashboardFilter=a.slice(7);else if(a==='advanced:toggle'){s.advancedOpen=!s.advancedOpen;}else if(a==='advanced:clear'){s.advanced='';s.advancedDraft='';}else if(a==='advanced:apply'){s.advanced=String(s.advancedDraft??s.advanced??'').trim();s.advancedDraft=s.advanced;s.advancedOpen=false;}else if(a==='select'){for(const n of (list._items||[])){s.selection[newsKey(n)]=n;}s.selected=Object.keys(s.selection);}else if(a==='clear'){s.selection={};s.selected=[];}else{const items=Object.values(s.selection);if(!items.length){alert('Selecione notícias primeiro.');return;}if(a==='copy'){try{await navigator.clipboard.writeText(clientText(items));}catch{alert('Não foi possível copiar.');}}if(a==='whatsapp')window.open('https://wa.me/?text='+encodeURIComponent(clientText(items)),'_blank','noopener');if(a==='csv'){const cell=v=>'"'+String(v??'').replace(/^[=+\-@\t\r]/,"'$&").replace(/"/g,'""')+'"';downloadClient('\ufeff'+[['Veículo','Título','Data','Link'],...items.map(n=>[n.source,n.title,brDate(n.publishedAt),n.url])].map(r=>r.map(cell).join(';')).join('\r\n'),'text/csv;charset=utf-8',currentModule+'-clipping.csv');}if(a==='pdf'){const w=window.open('','_blank');if(!w){alert('Permita pop-ups para imprimir.');return;}w.document.write('<!doctype html><meta charset="utf-8"><title>Clipping</title><h1>'+escapeHtml(labels[currentModule][0])+'</h1>'+items.map(n=>'<article><h3>'+escapeHtml(n.title)+'</h3><p>'+escapeHtml(n.source)+' · '+escapeHtml(brDate(n.publishedAt))+'</p><p>'+escapeHtml(n.url)+'</p></article>').join(''));w.document.close();w.print();}}refreshDashboard();});
 list.addEventListener('change',e=>{if(!e.target.matches('[data-select]'))return;const n=list._items?.[Number(e.target.dataset.select)];if(!n)return;const s=clientState(),k=newsKey(n);if(e.target.checked)s.selection[k]=n;else delete s.selection[k];s.selected=Object.keys(s.selection);refreshDashboard();});
 list.addEventListener('click',e=>{const b=e.target.closest('[data-client-action]');if(!b)return;const n=list._items?.[Number(b.dataset.index)];if(!n)return;const s=clientState(),k=newsKey(n);if(b.dataset.clientAction==='favorite'){if(s.favorites[k])delete s.favorites[k];else s.favorites[k]=n;}else{s.read=s.read.includes(k)?s.read.filter(x=>x!==k):[...s.read,k];}saveClient();refreshDashboard();});
