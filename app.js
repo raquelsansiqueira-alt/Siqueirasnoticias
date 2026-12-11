@@ -162,7 +162,7 @@ async function loadNews(){
     if(!Array.isArray(items)) throw new Error('Resposta inválida');
     document.querySelector('#lastUpdate').textContent =
       new Intl.DateTimeFormat('pt-BR',{dateStyle:'short',timeStyle:'medium',timeZone:'America/Sao_Paulo'}).format(new Date());
-    render(items, trackNews(items, scope));
+    dashboardItems = items; dashboardLatest = trackNews(items, scope); refreshDashboard();
   }catch(err){
     if(request !== newsRequest || scope !== newsScope()) return;
     list.innerHTML = `<div class="empty">Não foi possível buscar as notícias agora. Tente novamente em instantes.</div>`;
@@ -172,6 +172,7 @@ async function loadNews(){
 }
 
 function render(items, latest = new Set()){
+  list._items = [];
   const fresh = items.filter(n=>latest.has(newsKey(n)));
   const previous = items.filter(n=>!latest.has(newsKey(n)));
   items = [...fresh,...previous];
@@ -186,6 +187,7 @@ function render(items, latest = new Set()){
     <article class="news-card">
       <div class="news-meta"><strong>${escapeHtml(n.source)}</strong><span>•</span><span>${brDate(n.publishedAt)}</span></div>
       <h3>${escapeHtml(n.title)}</h3>
+      <div class="actions"><label><input type="checkbox" data-select="${i}" ${clientState().selected.includes(newsKey(n))?"checked":""}> Selecionar</label><button data-client-action="favorite" data-index="${i}">${clientState().favorites[newsKey(n)]?"★ Favorita":"☆ Favoritar"}</button><button data-client-action="read" data-index="${i}">${clientState().read.includes(newsKey(n))?"Lida — desfazer":"Marcar como lida"}</button></div>
       ${latest.has(newsKey(n)) ? '<span style="color:#16803c;font-weight:700;font-size:12px">● Nova notícia</span>' : ''}
       ${n.summary ? `<p class="summary">${escapeHtml(n.summary.slice(0,260))}${n.summary.length>260?'…':''}</p>` : ''}
       <div class="tags">${(n.tags||[]).map(t=>`<span class="tag">${escapeHtml(t)}</span>`).join('')}</div>
@@ -240,6 +242,9 @@ list.addEventListener('click', async e=>{
 
 document.querySelectorAll('[data-open]').forEach(btn => btn.addEventListener('click',()=>{
   currentModule = btn.dataset.open;
+  dashboardItems=[]; dashboardLatest=new Set(); dashboardTab="Visão geral"; dashboardFilter="Todas";
+  history.replaceState(null,"",clientPaths[currentModule] || "/");
+  refreshDashboard();
   currentMinister = '';
   ministerFilters.dataset.tag = '';
   renderMinisterFilters();
@@ -265,6 +270,7 @@ document.querySelectorAll('[data-open]').forEach(btn => btn.addEventListener('cl
 document.querySelector('#back').addEventListener('click',()=>{
   clearInterval(refreshTimer);
   currentModule=null;
+  history.replaceState(null,"","/");
   updateModuleBulletinButton();
   panel.classList.remove('active');
   home.classList.add('active');
@@ -362,7 +368,13 @@ document.querySelector('#copyBoletim').addEventListener('click',async()=>{
   await navigator.clipboard.writeText(boletimText.value);
 });
 
-loadConfig();
+const clientPaths={stf:'/stf',stj:'/stj',geral:'/giro',judiciario:'/judiciario',saude:'/saude'};
+let dashboardItems=[], dashboardLatest=new Set(), dashboardTab='Visão geral', dashboardFilter='Todas';
+const clientStates=new Map();
+const dashboard=document.createElement('section');
+dashboard.style.cssText='grid-column:1/-1;margin:16px 0;';
+list.before(dashboard);
+loadConfig().then(()=>{const key=Object.keys(clientPaths).find(k=>clientPaths[k]===location.pathname); if(key) document.querySelector(`[data-open="${key}"]`)?.click();}).catch(console.error);
 
 const generateModuleBulletinBtn=document.getElementById('generateModuleBulletinBtn');
 const stjAfternoonBulletinBtn=document.getElementById('stjAfternoonBulletinBtn');
@@ -578,3 +590,48 @@ function renderHomeSources(){
   }
   home.append(section);
 }
+
+function clientState(){
+  const key=currentModule;
+  if(!clientStates.has(key)){
+    let saved={}; try{saved=JSON.parse(localStorage.getItem('client-tools:'+key))||{};}catch{}
+    clientStates.set(key,{favorites:saved.favorites||{},read:saved.read||[],selected:[],selection:{}});
+  }
+  return clientStates.get(key);
+}
+function saveClient(){const s=clientState();try{localStorage.setItem('client-tools:'+currentModule,JSON.stringify({favorites:s.favorites,read:s.read}));}catch{}}
+function tally(items,fn){const counts=new Map();for(const n of items)for(const k of fn(n))if(k)counts.set(k,(counts.get(k)||0)+1);return [...counts].sort((a,b)=>b[1]-a[1]).slice(0,10);}
+function ranking(title,rows){return `<h3>${title}</h3>${rows.length?rows.map(([k,v])=>`<div style="margin:8px 0">${escapeHtml(k)} — ${v}<div style="height:6px;background:currentColor;opacity:.45;width:${100*v/rows[0][1]}%"></div></div>`).join(''):'<p>Sem dados disponíveis.</p>'}`;}
+function refreshDashboard(){
+ if(!currentModule)return;
+ const s=clientState(), items=dashboardItems, today=new Date().toLocaleDateString('pt-BR',{timeZone:'America/Sao_Paulo'});
+ const todays=items.filter(n=>n.publishedAt&&new Date(n.publishedAt).toLocaleDateString('pt-BR',{timeZone:'America/Sao_Paulo'})===today);
+ const tabs=['Visão geral','Notícias','Favoritos','Estatísticas','Boletins','Fontes','Status'];
+ const btn=(label,action)=>`<button type="button" class="filter" data-tool="${action}">${label}</button>`;
+ const chosen=Object.values(s.selection);
+ let body='';
+ if(dashboardTab==='Visão geral'||dashboardTab==='Estatísticas'){
+ body=`<p>Dados das matérias retornadas pela consulta atual (não representam histórico completo).</p><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px">${[['Hoje',todays.length],['Novas',items.filter(n=>dashboardLatest.has(newsKey(n))).length],['Não lidas',items.filter(n=>!s.read.includes(newsKey(n))).length],['Favoritas',Object.keys(s.favorites).length]].map(([k,v])=>`<article class="news-card"><strong>${k}</strong><h2>${v}</h2></article>`).join('')}</div>`+ranking('Veículos',tally(items,n=>[n.source]))+ranking('Assuntos em alta (etiquetas)',tally(items,n=>n.tags||[]))+ranking('Publicações por horário',tally(todays,n=>[new Date(n.publishedAt).toLocaleTimeString('pt-BR',{hour:'2-digit',timeZone:'America/Sao_Paulo'})+'h']));
+ if(['stf','stj'].includes(currentModule))body+=ranking('Ministros mencionados',tally(items,n=>(currentModule==='stj'?config.stjMinisters:config.ministers).filter(m=>(n.title+' '+(n.summary||'')+' '+(n.tags||[]).join(' ')).toLowerCase().includes(m.name.toLowerCase())).map(m=>m.name)));
+ }else if(dashboardTab==='Fontes'){
+ body=`<h3>Fontes cadastradas</h3><p>${(config.panelSources?.[currentModule]||[]).length} veículos</p><ul>${(config.panelSources?.[currentModule]||[]).map(n=>`<li><a href="${escapeHtml(n.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(n.name)}</a></li>`).join('')}</ul>`;
+ }else if(dashboardTab==='Status')body='<p id="clientStatus">Consultando status da coleta…</p>';
+ else if(dashboardTab==='Boletins')body=`<h3>Boletim — ${escapeHtml(labels[currentModule][0])}</h3><p>${chosen.length} matérias selecionadas</p><div style="white-space:pre-wrap">${escapeHtml(clientText(chosen))}</div>`;
+ else body=`<div class="actions">${['Todas','Novas','Não lidas','Prioritárias','Semelhantes'].map(f=>btn(f,'filter:'+f)).join('')}<input id="clientAdvanced" placeholder="Termos separados por vírgula (todos)" value="${escapeHtml(s.advanced||'')}"></div>`;
+ dashboard.innerHTML=`<h2>Central de monitoramento — ${escapeHtml(labels[currentModule][0])}</h2><div class="actions" style="display:flex;flex-wrap:wrap;gap:6px">${tabs.map(t=>`<button class="filter ${t===dashboardTab?'active':''}" data-tool="tab:${t}">${t}</button>`).join('')}</div><article class="news-card">${body}<div class="actions" style="flex-wrap:wrap">${btn('Selecionar visíveis','select')}${btn('Limpar seleção','clear')}${btn('Copiar selecionadas','copy')}${btn('WhatsApp','whatsapp')}${btn('Excel (CSV)','csv')}${btn('PDF / imprimir','pdf')}<span>${chosen.length} selecionadas</span></div></article>`;
+ const show=['Notícias','Favoritos'].includes(dashboardTab); list.style.display=show?'':'none';
+ let visible=dashboardTab==='Favoritos'?Object.values(s.favorites):items;
+ if(dashboardFilter==='Novas')visible=visible.filter(n=>dashboardLatest.has(newsKey(n)));
+ if(dashboardFilter==='Não lidas')visible=visible.filter(n=>!s.read.includes(newsKey(n)));
+ if(dashboardFilter==='Prioritárias')visible=visible.filter(n=>/urgente|exclusiv|liminar|decisão|alerta/i.test(n.title));
+ if(dashboardFilter==='Semelhantes'){const norm=n=>String(n.title).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').match(/\b\w{4,}\b/g)||[];const similar=(a,b)=>{const x=new Set(norm(a)),y=new Set(norm(b));return x.size>0&&[...x].filter(k=>y.has(k)).length/new Set([...x,...y]).size>=.45;};visible=visible.filter((n,i,a)=>a.some((m,j)=>i!==j&&similar(n,m)));}
+ if(s.advanced)visible=visible.filter(n=>s.advanced.toLowerCase().split(',').map(t=>t.trim()).filter(Boolean).every(t=>(n.title+' '+n.source+' '+(n.summary||'')).toLowerCase().includes(t)));
+ render(visible,dashboardLatest);
+ if(dashboardTab==='Status'){const key=currentModule;fetch('/api/status').then(r=>r.json()).then(d=>{const el=document.querySelector('#clientStatus');if(!el||key!==currentModule)return;const v=d.modules?.[key];el.textContent=v?`Última tentativa: ${brDate(v.lastAttempt)} | ${v.ok?'Coleta concluída':'Sem confirmação de sucesso'} | ${v.count} matérias | ${v.error||'Sem erro registrado'}`:'Diagnóstico de coleta não disponível para este painel.';}).catch(()=>{const el=document.querySelector('#clientStatus');if(el)el.textContent='Não foi possível consultar o status.';});}
+}
+function clientText(items){return items.map(n=>`${n.source} | ${n.title}\n${n.url||''}`).join('\n\n');}
+function downloadClient(text,type,name){const u=URL.createObjectURL(new Blob([text],{type}));const a=document.createElement('a');a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);}
+dashboard.addEventListener('change',e=>{if(e.target.id==='clientAdvanced'){clientState().advanced=e.target.value;refreshDashboard();}});
+dashboard.addEventListener('click',async e=>{const b=e.target.closest('[data-tool]');if(!b||!currentModule)return;const a=b.dataset.tool,s=clientState();if(a.startsWith('tab:')){dashboardTab=a.slice(4);dashboardFilter='Todas';}else if(a.startsWith('filter:'))dashboardFilter=a.slice(7);else if(a==='select'){for(const n of (list._items||[])){s.selection[newsKey(n)]=n;}s.selected=Object.keys(s.selection);}else if(a==='clear'){s.selection={};s.selected=[];}else{const items=Object.values(s.selection);if(!items.length){alert('Selecione notícias primeiro.');return;}if(a==='copy'){try{await navigator.clipboard.writeText(clientText(items));}catch{alert('Não foi possível copiar.');}}if(a==='whatsapp')window.open('https://wa.me/?text='+encodeURIComponent(clientText(items)),'_blank','noopener');if(a==='csv'){const cell=v=>'"'+String(v??'').replace(/^[=+\-@\t\r]/,"'$&").replace(/"/g,'""')+'"';downloadClient('\ufeff'+[['Veículo','Título','Data','Link'],...items.map(n=>[n.source,n.title,brDate(n.publishedAt),n.url])].map(r=>r.map(cell).join(';')).join('\r\n'),'text/csv;charset=utf-8',currentModule+'-clipping.csv');}if(a==='pdf'){const w=window.open('','_blank');if(!w){alert('Permita pop-ups para imprimir.');return;}w.document.write('<!doctype html><meta charset="utf-8"><title>Clipping</title><h1>'+escapeHtml(labels[currentModule][0])+'</h1>'+items.map(n=>'<article><h3>'+escapeHtml(n.title)+'</h3><p>'+escapeHtml(n.source)+' · '+escapeHtml(brDate(n.publishedAt))+'</p><p>'+escapeHtml(n.url)+'</p></article>').join(''));w.document.close();w.print();}}refreshDashboard();});
+list.addEventListener('change',e=>{if(!e.target.matches('[data-select]'))return;const n=list._items?.[Number(e.target.dataset.select)];if(!n)return;const s=clientState(),k=newsKey(n);if(e.target.checked)s.selection[k]=n;else delete s.selection[k];s.selected=Object.keys(s.selection);refreshDashboard();});
+list.addEventListener('click',e=>{const b=e.target.closest('[data-client-action]');if(!b)return;const n=list._items?.[Number(b.dataset.index)];if(!n)return;const s=clientState(),k=newsKey(n);if(b.dataset.clientAction==='favorite'){if(s.favorites[k])delete s.favorites[k];else s.favorites[k]=n;}else{s.read=s.read.includes(k)?s.read.filter(x=>x!==k):[...s.read,k];}saveClient();refreshDashboard();});
