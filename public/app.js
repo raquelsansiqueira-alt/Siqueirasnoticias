@@ -53,6 +53,7 @@ async function loadConfig(){
   const res = await fetch('/api/config');
   config = await res.json();
   document.querySelector('#sourcesText').textContent = config.sources.join(', ') + '.';
+  renderHomeSources();
 
   ministerFilters.addEventListener('click', e=>{
     const btn = e.target.closest('.filter');
@@ -96,8 +97,49 @@ function renderMinisterFilters(){
 }
 
 
+// Histórico por painel e filtro, para não confundir troca de filtro com atualização.
+const newsHistory = new Map();
+let newsRequest = 0;
+function newsScope(){
+  return JSON.stringify([currentModule,currentSearchValue(),currentMinister,ministerFilters.dataset.tag || '',currentGeneralFilter]);
+}
+function newsKey(n){
+  try {
+    const u = new URL(n.url);
+    u.hash = '';
+    for(const k of [...u.searchParams.keys()]) if(/^utm_|^(gclid|fbclid|ocid)$/i.test(k)) u.searchParams.delete(k);
+    return u.href;
+  } catch { return String(n.url || `${n.source}|${n.title}`); }
+}
+function trackNews(items, scope){
+  const storageKey = 'news-history-v1:' + scope;
+  let state = newsHistory.get(scope);
+  if(!state){
+    try { state = JSON.parse(localStorage.getItem(storageKey)); } catch {}
+  }
+  const keys = [...new Set(items.map(newsKey))];
+  if(!state || !Array.isArray(state.seen) || !Array.isArray(state.latest)){
+    state = {seen:keys,latest:[]};
+  }else{
+    const seen = new Set(state.seen);
+    const fresh = keys.filter(k=>!seen.has(k));
+    if(fresh.length) state.latest = fresh;
+    state.seen = [...new Set([...state.seen,...keys])].slice(-5000);
+  }
+  newsHistory.set(scope,state);
+  try { localStorage.setItem(storageKey,JSON.stringify(state)); } catch {}
+  return new Set(state.latest);
+}
+function updateSourcesText(){
+  const el = document.querySelector('#sourcesText');
+  const sources = currentModule === 'stj' ? config.stjSources : currentModule === 'saude' ? config.healthSources : config.sources;
+  if(el && Array.isArray(sources)) el.textContent = sources.join(', ') + '.';
+}
 async function loadNews(){
   if(!currentModule) return;
+  const request = ++newsRequest;
+  const scope = newsScope();
+  updateSourcesText();
   loading.classList.remove('hidden');
   try{
     // A atualização automática usa somente o valor realmente digitado pelo usuário.
@@ -114,32 +156,46 @@ async function loadNews(){
       res = await fetch(`/api/news?module=${currentModule}&q=${q}&minister=${minister}&tag=${tag}`);
     }
 
+    if(!res.ok) throw new Error('Falha na coleta');
     const items = await res.json();
+    if(request !== newsRequest || scope !== newsScope()) return;
+    if(!Array.isArray(items)) throw new Error('Resposta inválida');
     document.querySelector('#lastUpdate').textContent =
       new Intl.DateTimeFormat('pt-BR',{dateStyle:'short',timeStyle:'medium',timeZone:'America/Sao_Paulo'}).format(new Date());
-    render(Array.isArray(items) ? items : []);
+    dashboardItems = items; dashboardLatest = trackNews(items, scope); refreshDashboard();
   }catch(err){
+    if(request !== newsRequest || scope !== newsScope()) return;
     list.innerHTML = `<div class="empty">Não foi possível buscar as notícias agora. Tente novamente em instantes.</div>`;
   }finally{
-    loading.classList.add('hidden');
+    if(request === newsRequest) loading.classList.add('hidden');
   }
 }
 
-function render(items){
+function render(items, latest = new Set()){
+  list._items = [];
+  const fresh = items.filter(n=>latest.has(newsKey(n)));
+  const previous = items.filter(n=>!latest.has(newsKey(n)));
+  items = [...fresh,...previous];
   if(!items.length){
     list.innerHTML = `<div class="empty">Nenhuma notícia encontrada neste filtro.</div>`;
     return;
   }
-  list.innerHTML = items.map((n,i) => `
+  const header = fresh.length ? `<div role="status" style="grid-column:1/-1;padding:10px 0;color:#16803c;font-weight:700">${fresh.length} ${fresh.length===1?'nova notícia':'novas notícias'}</div>` : '';
+  const separator = `<div style="grid-column:1/-1;display:flex;align-items:center;gap:12px;margin:12px 0;font-size:12px;font-weight:700"><span style="flex:1;border-top:1px solid #94a3b8"></span>NOTÍCIAS ANTERIORES<span style="flex:1;border-top:1px solid #94a3b8"></span></div>`;
+  list.innerHTML = header + items.map((n,i) => `
+    ${fresh.length && i===fresh.length ? separator : ''}
     <article class="news-card">
       <div class="news-meta"><strong>${escapeHtml(n.source)}</strong><span>•</span><span>${brDate(n.publishedAt)}</span></div>
       <h3>${escapeHtml(n.title)}</h3>
+      <div class="actions"><label><input type="checkbox" data-select="${i}" ${clientState().selected.includes(newsKey(n))?"checked":""}> Selecionar</label><button data-client-action="favorite" data-index="${i}">${clientState().favorites[newsKey(n)]?"★ Favorita":"☆ Favoritar"}</button><button data-client-action="read" data-index="${i}">${clientState().read.includes(newsKey(n))?"Lida — desfazer":"Marcar como lida"}</button></div>
+      ${latest.has(newsKey(n)) ? '<span style="color:#16803c;font-weight:700;font-size:12px">● Nova notícia</span>' : ''}
       ${n.summary ? `<p class="summary">${escapeHtml(n.summary.slice(0,260))}${n.summary.length>260?'…':''}</p>` : ''}
       <div class="tags">${(n.tags||[]).map(t=>`<span class="tag">${escapeHtml(t)}</span>`).join('')}</div>
       <div class="actions">
         <button data-action="read" data-index="${i}">Ler notícia</button>
         <button data-action="copy" data-index="${i}">Copiar título + link</button>
         <button data-action="whatsapp" data-index="${i}">WhatsApp</button>
+        ${currentModule === 'stj' ? `<button data-action="groups" data-index="${i}">Enviar nos grupos</button>` : ''}
       </div>
     </article>`).join('');
 
@@ -166,7 +222,17 @@ list.addEventListener('click', async e=>{
       const old = btn.textContent;
       btn.textContent = 'Copiado!';
       setTimeout(()=>btn.textContent=old,1200);
-    }else{
+    }else if(btn.dataset.action === 'groups' && currentModule === 'stj'){
+      const response = await fetch(`/api/stj/copy?url=${encodeURIComponent(url)}`);
+      const data = await response.json().catch(()=>({}));
+      if(!response.ok || !data.text) throw new Error(data.error || 'Não foi possível preparar o texto.');
+      const parts = String(data.text).split('\n');
+      if(parts[0] && !/\(…\)\s*$/.test(parts[0])) parts[0] = parts[0].replace(/\s+$/,'') + ' (…)';
+      await navigator.clipboard.writeText(parts.join('\n'));
+      const old = btn.textContent;
+      btn.textContent = 'Copiado para os grupos!';
+      setTimeout(()=>btn.textContent=old,1600);
+    }else if(btn.dataset.action === 'whatsapp'){
       window.open(`https://wa.me/?text=${encodeURIComponent(n.title+'\n'+url)}`,'_blank','noopener');
     }
   }finally{
@@ -176,6 +242,9 @@ list.addEventListener('click', async e=>{
 
 document.querySelectorAll('[data-open]').forEach(btn => btn.addEventListener('click',()=>{
   currentModule = btn.dataset.open;
+  dashboardItems=[]; dashboardLatest=new Set(); dashboardTab="Visão geral"; dashboardFilter="Todas";
+  history.replaceState(null,"",clientPaths[currentModule] || "/");
+  refreshDashboard();
   currentMinister = '';
   ministerFilters.dataset.tag = '';
   renderMinisterFilters();
@@ -201,6 +270,7 @@ document.querySelectorAll('[data-open]').forEach(btn => btn.addEventListener('cl
 document.querySelector('#back').addEventListener('click',()=>{
   clearInterval(refreshTimer);
   currentModule=null;
+  history.replaceState(null,"","/");
   updateModuleBulletinButton();
   panel.classList.remove('active');
   home.classList.add('active');
@@ -298,7 +368,13 @@ document.querySelector('#copyBoletim').addEventListener('click',async()=>{
   await navigator.clipboard.writeText(boletimText.value);
 });
 
-loadConfig();
+const clientPaths={stf:'/stf',stj:'/stj',geral:'/giro',judiciario:'/judiciario',saude:'/saude'};
+let dashboardItems=[], dashboardLatest=new Set(), dashboardTab='Visão geral', dashboardFilter='Todas';
+const clientStates=new Map();
+const dashboard=document.createElement('section');
+dashboard.style.cssText='grid-column:1/-1;margin:16px 0;';
+list.before(dashboard);
+loadConfig().then(()=>{const key=Object.keys(clientPaths).find(k=>clientPaths[k]===location.pathname); if(key) document.querySelector(`[data-open="${key}"]`)?.click();}).catch(console.error);
 
 const generateModuleBulletinBtn=document.getElementById('generateModuleBulletinBtn');
 const stjAfternoonBulletinBtn=document.getElementById('stjAfternoonBulletinBtn');
@@ -478,3 +554,84 @@ backFromNewsletter?.addEventListener('click',()=>{newsletterPanel.classList.remo
 newsletterLoginBtn?.addEventListener('click',async()=>{newsletterLoginBtn.disabled=true;newsletterLoginError.textContent='';try{const r=await fetch('/api/newsletter/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password:newsletterPassword.value})});const d=await r.json().catch(()=>({}));if(!r.ok){newsletterLoginError.textContent=d.error||'Não foi possível entrar.';return}setNewsletterToken(d.token);await loadNewsletterClients()}catch(e){newsletterLoginError.textContent='Não foi possível entrar agora.'}finally{newsletterLoginBtn.disabled=false}});
 newsletterPassword?.addEventListener('keydown',e=>{if(e.key==='Enter')newsletterLoginBtn?.click()});
 newsletterClientGrid?.addEventListener('click',async e=>{const b=e.target.closest('[data-newsletter-client]');if(!b)return;b.disabled=true;const old=b.textContent;b.textContent='Gerando...';try{const r=await fetch(`/api/newsletter/${encodeURIComponent(b.dataset.newsletterClient)}/${encodeURIComponent(b.dataset.newsletterPeriod)}`,{headers:newsletterHeaders()});if(r.status===401){setNewsletterToken('');showNewsletterLogin('Sua sessão expirou. Digite a senha novamente.');return}const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||'Não foi possível gerar a newsletter.');moduleBulletinTitle.textContent=`Newsletter • ${d.clientName}`;moduleBulletinGenerated.textContent=`${d.count||0} matéria(s)`;moduleBulletinText.value=d.text||'';moduleBulletinModal.hidden=false}catch(err){alert(err.message||'Não foi possível gerar a newsletter.')}finally{b.disabled=false;b.textContent=old}});
+
+
+// Fontes cadastradas por painel, derivadas da configuração do servidor.
+function renderHomeSources(){
+  if(!home || !config.panelSources) return;
+  document.getElementById('homePanelSources')?.remove();
+  const section=document.createElement('section');
+  section.id='homePanelSources';
+  section.style.cssText='margin:24px auto;max-width:1100px;width:100%;text-align:left;';
+  const heading=document.createElement('h2');
+  heading.textContent='Fontes monitoradas por painel';
+  section.append(heading);
+  const intro=document.createElement('p');
+  intro.textContent='Consulte os veículos cadastrados em cada painel. A coleta depende da disponibilidade e indexação das matérias.';
+  section.append(intro);
+  const descriptions={stf:'STF, CNJ e ministros',stj:'STJ, ministros, CJF e TSE',geral:'Principais notícias do Brasil e do mundo',judiciario:'Notícias do Poder Judiciário',saude:'Saúde, medicina, SUS, Anvisa e planos de saúde'};
+  const names={stf:'STF',stj:'STJ',geral:'Giro de Notícias',judiciario:'Judiciário',saude:'Saúde'};
+  for(const key of Object.keys(names)){
+    const sources=[...(config.panelSources[key]||[])].sort((a,b)=>a.name.localeCompare(b.name,'pt-BR'));
+    const details=document.createElement('details');
+    details.style.cssText='border:1px solid currentColor;border-radius:10px;padding:12px 16px;margin:10px 0;';
+    const summary=document.createElement('summary');
+    summary.style.cssText='cursor:pointer;font-weight:600;';
+    summary.textContent=`${names[key]} — ${sources.length} veículos cadastrados`;
+    const desc=document.createElement('p'); desc.textContent=descriptions[key];
+    const ul=document.createElement('ul');
+    ul.style.cssText='display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px 20px;padding-left:20px;';
+    for(const source of sources){
+      const li=document.createElement('li'); const link=document.createElement('a');
+      link.textContent=source.name; link.href=source.url; link.target='_blank'; link.rel='noopener noreferrer';
+      link.style.color='inherit'; li.append(link); ul.append(li);
+    }
+    details.append(summary,desc,ul); section.append(details);
+  }
+  home.append(section);
+}
+
+function clientState(){
+  const key=currentModule;
+  if(!clientStates.has(key)){
+    let saved={}; try{saved=JSON.parse(localStorage.getItem('client-tools:'+key))||{};}catch{}
+    clientStates.set(key,{favorites:saved.favorites||{},read:saved.read||[],selected:[],selection:{}});
+  }
+  return clientStates.get(key);
+}
+function saveClient(){const s=clientState();try{localStorage.setItem('client-tools:'+currentModule,JSON.stringify({favorites:s.favorites,read:s.read}));}catch{}}
+function tally(items,fn){const counts=new Map();for(const n of items)for(const k of fn(n))if(k)counts.set(k,(counts.get(k)||0)+1);return [...counts].sort((a,b)=>b[1]-a[1]).slice(0,10);}
+function ranking(title,rows){return `<h3>${title}</h3>${rows.length?rows.map(([k,v])=>`<div style="margin:8px 0">${escapeHtml(k)} — ${v}<div style="height:6px;background:currentColor;opacity:.45;width:${100*v/rows[0][1]}%"></div></div>`).join(''):'<p>Sem dados disponíveis.</p>'}`;}
+function refreshDashboard(){
+ if(!currentModule)return;
+ const s=clientState(), items=dashboardItems, today=new Date().toLocaleDateString('pt-BR',{timeZone:'America/Sao_Paulo'});
+ const todays=items.filter(n=>n.publishedAt&&new Date(n.publishedAt).toLocaleDateString('pt-BR',{timeZone:'America/Sao_Paulo'})===today);
+ const tabs=['Visão geral','Notícias','Favoritos','Estatísticas','Boletins','Fontes','Status'];
+ const btn=(label,action)=>`<button type="button" class="filter" data-tool="${action}">${label}</button>`;
+ const chosen=Object.values(s.selection);
+ let body='';
+ if(dashboardTab==='Visão geral'||dashboardTab==='Estatísticas'){
+ body=`<p>Dados das matérias retornadas pela consulta atual (não representam histórico completo).</p><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px">${[['Hoje',todays.length],['Novas',items.filter(n=>dashboardLatest.has(newsKey(n))).length],['Não lidas',items.filter(n=>!s.read.includes(newsKey(n))).length],['Favoritas',Object.keys(s.favorites).length]].map(([k,v])=>`<article class="news-card"><strong>${k}</strong><h2>${v}</h2></article>`).join('')}</div>`+ranking('Veículos',tally(items,n=>[n.source]))+ranking('Assuntos em alta (etiquetas)',tally(items,n=>n.tags||[]))+ranking('Publicações por horário',tally(todays,n=>[new Date(n.publishedAt).toLocaleTimeString('pt-BR',{hour:'2-digit',timeZone:'America/Sao_Paulo'})+'h']));
+ if(['stf','stj'].includes(currentModule))body+=ranking('Ministros mencionados',tally(items,n=>(currentModule==='stj'?config.stjMinisters:config.ministers).filter(m=>(n.title+' '+(n.summary||'')+' '+(n.tags||[]).join(' ')).toLowerCase().includes(m.name.toLowerCase())).map(m=>m.name)));
+ }else if(dashboardTab==='Fontes'){
+ body=`<h3>Fontes cadastradas</h3><p>${(config.panelSources?.[currentModule]||[]).length} veículos</p><ul>${(config.panelSources?.[currentModule]||[]).map(n=>`<li><a href="${escapeHtml(n.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(n.name)}</a></li>`).join('')}</ul>`;
+ }else if(dashboardTab==='Status')body='<p id="clientStatus">Consultando status da coleta…</p>';
+ else if(dashboardTab==='Boletins')body=`<h3>Boletim — ${escapeHtml(labels[currentModule][0])}</h3><p>${chosen.length} matérias selecionadas</p><div style="white-space:pre-wrap">${escapeHtml(clientText(chosen))}</div>`;
+ else body=`<div class="actions">${['Todas','Novas','Não lidas','Prioritárias','Semelhantes'].map(f=>btn(f,'filter:'+f)).join('')}<input id="clientAdvanced" placeholder="Termos separados por vírgula (todos)" value="${escapeHtml(s.advanced||'')}"></div>`;
+ dashboard.innerHTML=`<h2>Central de monitoramento — ${escapeHtml(labels[currentModule][0])}</h2><div class="actions" style="display:flex;flex-wrap:wrap;gap:6px">${tabs.map(t=>`<button class="filter ${t===dashboardTab?'active':''}" data-tool="tab:${t}">${t}</button>`).join('')}</div><article class="news-card">${body}<div class="actions" style="flex-wrap:wrap">${btn('Selecionar visíveis','select')}${btn('Limpar seleção','clear')}${btn('Copiar selecionadas','copy')}${btn('WhatsApp','whatsapp')}${btn('Excel (CSV)','csv')}${btn('PDF / imprimir','pdf')}<span>${chosen.length} selecionadas</span></div></article>`;
+ const show=['Notícias','Favoritos'].includes(dashboardTab); list.style.display=show?'':'none';
+ let visible=dashboardTab==='Favoritos'?Object.values(s.favorites):items;
+ if(dashboardFilter==='Novas')visible=visible.filter(n=>dashboardLatest.has(newsKey(n)));
+ if(dashboardFilter==='Não lidas')visible=visible.filter(n=>!s.read.includes(newsKey(n)));
+ if(dashboardFilter==='Prioritárias')visible=visible.filter(n=>/urgente|exclusiv|liminar|decisão|alerta/i.test(n.title));
+ if(dashboardFilter==='Semelhantes'){const norm=n=>String(n.title).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').match(/\b\w{4,}\b/g)||[];const similar=(a,b)=>{const x=new Set(norm(a)),y=new Set(norm(b));return x.size>0&&[...x].filter(k=>y.has(k)).length/new Set([...x,...y]).size>=.45;};visible=visible.filter((n,i,a)=>a.some((m,j)=>i!==j&&similar(n,m)));}
+ if(s.advanced)visible=visible.filter(n=>s.advanced.toLowerCase().split(',').map(t=>t.trim()).filter(Boolean).every(t=>(n.title+' '+n.source+' '+(n.summary||'')).toLowerCase().includes(t)));
+ render(visible,dashboardLatest);
+ if(dashboardTab==='Status'){const key=currentModule;fetch('/api/status').then(r=>r.json()).then(d=>{const el=document.querySelector('#clientStatus');if(!el||key!==currentModule)return;const v=d.modules?.[key];el.textContent=v?`Última tentativa: ${brDate(v.lastAttempt)} | ${v.ok?'Coleta concluída':'Sem confirmação de sucesso'} | ${v.count} matérias | ${v.error||'Sem erro registrado'}`:'Diagnóstico de coleta não disponível para este painel.';}).catch(()=>{const el=document.querySelector('#clientStatus');if(el)el.textContent='Não foi possível consultar o status.';});}
+}
+function clientText(items){return items.map(n=>`${n.source} | ${n.title}\n${n.url||''}`).join('\n\n');}
+function downloadClient(text,type,name){const u=URL.createObjectURL(new Blob([text],{type}));const a=document.createElement('a');a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);}
+dashboard.addEventListener('change',e=>{if(e.target.id==='clientAdvanced'){clientState().advanced=e.target.value;refreshDashboard();}});
+dashboard.addEventListener('click',async e=>{const b=e.target.closest('[data-tool]');if(!b||!currentModule)return;const a=b.dataset.tool,s=clientState();if(a.startsWith('tab:')){dashboardTab=a.slice(4);dashboardFilter='Todas';}else if(a.startsWith('filter:'))dashboardFilter=a.slice(7);else if(a==='select'){for(const n of (list._items||[])){s.selection[newsKey(n)]=n;}s.selected=Object.keys(s.selection);}else if(a==='clear'){s.selection={};s.selected=[];}else{const items=Object.values(s.selection);if(!items.length){alert('Selecione notícias primeiro.');return;}if(a==='copy'){try{await navigator.clipboard.writeText(clientText(items));}catch{alert('Não foi possível copiar.');}}if(a==='whatsapp')window.open('https://wa.me/?text='+encodeURIComponent(clientText(items)),'_blank','noopener');if(a==='csv'){const cell=v=>'"'+String(v??'').replace(/^[=+\-@\t\r]/,"'$&").replace(/"/g,'""')+'"';downloadClient('\ufeff'+[['Veículo','Título','Data','Link'],...items.map(n=>[n.source,n.title,brDate(n.publishedAt),n.url])].map(r=>r.map(cell).join(';')).join('\r\n'),'text/csv;charset=utf-8',currentModule+'-clipping.csv');}if(a==='pdf'){const w=window.open('','_blank');if(!w){alert('Permita pop-ups para imprimir.');return;}w.document.write('<!doctype html><meta charset="utf-8"><title>Clipping</title><h1>'+escapeHtml(labels[currentModule][0])+'</h1>'+items.map(n=>'<article><h3>'+escapeHtml(n.title)+'</h3><p>'+escapeHtml(n.source)+' · '+escapeHtml(brDate(n.publishedAt))+'</p><p>'+escapeHtml(n.url)+'</p></article>').join(''));w.document.close();w.print();}}refreshDashboard();});
+list.addEventListener('change',e=>{if(!e.target.matches('[data-select]'))return;const n=list._items?.[Number(e.target.dataset.select)];if(!n)return;const s=clientState(),k=newsKey(n);if(e.target.checked)s.selection[k]=n;else delete s.selection[k];s.selected=Object.keys(s.selection);refreshDashboard();});
+list.addEventListener('click',e=>{const b=e.target.closest('[data-client-action]');if(!b)return;const n=list._items?.[Number(b.dataset.index)];if(!n)return;const s=clientState(),k=newsKey(n);if(b.dataset.clientAction==='favorite'){if(s.favorites[k])delete s.favorites[k];else s.favorites[k]=n;}else{s.read=s.read.includes(k)?s.read.filter(x=>x!==k):[...s.read,k];}saveClient();refreshDashboard();});
