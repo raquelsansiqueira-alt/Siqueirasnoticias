@@ -10,7 +10,7 @@ const TZ = 'America/Sao_Paulo';
 const parser = new Parser({
   timeout: 20000,
   headers: {
-    'User-Agent': 'Mozilla/5.0 (compatible; CentralNoticias/3.22.4)',
+    'User-Agent': 'Mozilla/5.0 (compatible; CentralNoticias/3.22.5)',
     'Accept': 'application/rss+xml, application/xml, text/xml, */*'
   },
   customFields: {
@@ -133,6 +133,19 @@ const STJ_MINISTERS = [
   {name:'Carlos Pires Brandão', label:'Ministro Carlos Pires Brandão', terms:['Carlos Pires Brandão','Carlos Pires Brandao','Carlos Augusto Pires Brandão','Carlos Augusto Pires Brandao']}
 ];
 
+// Variações editoriais adicionais do monitoramento STJ.
+const STJ_EXTRA_NAMES = {
+  'Luis Felipe Salomão': ['Felipe Salomão','Felipe Salomao','Luís Felipe Salomão'],
+  'Maria Thereza de Assis Moura': ['Maria Thereza Rocha de Assis Moura'],
+  'João Otávio de Noronha': ['João Otávio Noronha','Joao Otavio Noronha'],
+  'Maria Marluce Caldas Bezerra': ['Maria Marluce Caldas'],
+  'Sebastião Reis Júnior': ['Sebastião Reis Junior']
+};
+STJ_MINISTERS.forEach(m=>{
+  m.terms=[...new Set([...m.terms,...(STJ_EXTRA_NAMES[m.name]||[])])];
+});
+STJ_MINISTERS.push({name:'Fátima Maranhão',label:'Desembargadora Fátima Maranhão',terms:['Fátima Maranhão','Fatima Maranhao','Maria de Fátima Moraes Bezerra Cavalcanti Maranhão']});
+
 const QUERIES = {
   stf: [
     '"Supremo Tribunal Federal" OR STF',
@@ -144,7 +157,7 @@ const QUERIES = {
   stj: [
     'STJ OR "Superior Tribunal de Justiça"',
     '"Luis Felipe Salomão" OR "Mauro Campbell Marques" OR "Herman Benjamin"',
-    '"Francisco Falcão" OR "Nancy Andrighi" OR "João Otávio de Noronha" OR "Humberto Martins"',
+    '"Francisco Falcão" OR "Nancy Andrighi" OR "João Otávio de Noronha" ',
     '"Maria Thereza de Assis Moura" OR "Og Fernandes" OR "Benedito Gonçalves" OR "Raul Araújo"',
     '"Isabel Gallotti" OR "Antonio Carlos Ferreira" OR "Ricardo Villas Bôas Cueva" OR "Sebastião Reis Júnior"',
     '"Marco Buzzi" OR "Marco Aurélio Bellizze" OR "Sérgio Kukina" OR "Moura Ribeiro"',
@@ -152,7 +165,15 @@ const QUERIES = {
     '"Ribeiro Dantas" OR "Antonio Saldanha Palheiro" OR "Joel Ilan Paciornik" OR "Messod Azulay Neto"',
     '"Paulo Sérgio Domingues" OR "Teodoro Silva Santos" OR "Afrânio Vilela" OR "Daniela Teixeira"',
     '"Maria Marluce Caldas Bezerra" OR "Carlos Pires Brandão"',
-    '"Instituto Brasileiro de Estudos e Desenvolvimento de Direito Empresarial"'
+    '"Instituto Brasileiro de Estudos e Desenvolvimento de Direito Empresarial"',
+    '"Humberto Martins" (ministro OR STJ OR CJF OR tribunal OR magistrado)',
+    '"Felipe Salomão" OR "Mauro Campbell" OR "Sebastião Reis"',
+    '"Villas Bôas Cueva" OR "Marco Bellizze" OR "Rogerio Schietti" OR "Rogério Schietti"',
+    '"Maria Thereza Rocha de Assis Moura" OR "Maria Marluce Caldas" OR "Fátima Maranhão"',
+    '"Maria de Fátima Moraes Bezerra Cavalcanti Maranhão"',
+    '(CJF OR "Conselho da Justiça Federal" OR "Corregedoria-Geral da Justiça Federal") ("Felipe Salomão" OR "Mauro Campbell" OR "Ribeiro Dantas" OR "Joel Ilan Paciornik")',
+    '(CJF OR "Conselho da Justiça Federal") ("Messod Azulay Neto" OR "Paulo Sérgio Domingues" OR "Afrânio Vilela" OR "Daniela Teixeira")',
+    '(TSE OR "Tribunal Superior Eleitoral") ("Sérgio Kukina" OR "Marco Bellizze" OR "Villas Bôas Cueva")',
   ],
   judiciario: [
     'AJUFE OR "Associação dos Juízes Federais" OR "Justiça Federal"',
@@ -265,7 +286,9 @@ function smartExpandedQueries(queries, context='geral'){
     const ministerCursor=smartSiteCursor.stjMinisters || 0;
     for(let i=0;i<11;i++){
       const minister=STJ_MINISTERS[(ministerCursor+i)%STJ_MINISTERS.length];
-      base.push(`\"${minister.name}\" STJ`);
+      const variants=[...new Set([minister.name,...minister.terms.filter(t=>t.trim().split(/\s+/).length>=2)])];
+      const names=variants.map(t=>`"${t}"`).join(' OR ');
+      base.push(`(${names}) (STJ OR CJF OR TSE OR ministro OR ministra OR tribunal OR desembargadora)`);
     }
     smartSiteCursor.stjMinisters=(ministerCursor+11)%STJ_MINISTERS.length;
   }
@@ -343,7 +366,7 @@ async function getArticleText(url='', editorialOnly=false){
       redirect:'follow',
       signal:AbortSignal.timeout(5500),
       headers:{
-        'User-Agent':'Mozilla/5.0 (compatible; CentralNoticias/3.22.4)',
+        'User-Agent':'Mozilla/5.0 (compatible; CentralNoticias/3.22.5)',
         'Accept':'text/html,application/xhtml+xml'
       }
     });
@@ -374,42 +397,24 @@ async function getArticleText(url='', editorialOnly=false){
 function stjRealContentMatch(text=''){
   const n=normalize(text);
   if(!n) return false;
-
-  // Menção direta ao Tribunal continua sendo prova suficiente.
   if(/\bstj\b|superior tribunal de justica/.test(n)) return true;
   if(n.includes('instituto brasileiro de estudos e desenvolvimento de direito empresarial')) return true;
-
-  // v3.22.4: nome de ministro, sozinho, NÃO basta mais.
-  // Isso evita homônimos como o ator/candidato Humberto Martins.
-  // Para validar pelo nome, exigimos contexto jurídico/institucional próximo da ocorrência.
-  const legalContext=/\b(ministro|ministra|magistrado|magistrada|tribunal|corte|relator|relatora|presidente do stj|vice-presidente do stj|turma|secao|corte especial|julgamento|julgar|julgou|decisao|decidiu|voto|acordao|recurso|habeas corpus|processo|liminar|desembargador|desembargadora|judiciario)\b/;
-  const nonJudicialContext=/\b(ator|atriz|cantor|cantora|artista|celebridade|candidato|candidata|eleicao|eleicoes|deputado|deputada|vereador|vereadora)\b/;
-
+  const legalContext=/\b(ministro|ministra|magistrado|magistrada|tribunal|corte|relator|relatora|turma|secao|julgamento|julgar|julgou|decisao|decidiu|voto|acordao|recurso|habeas corpus|processo|liminar|desembargador|desembargadora|judiciario|cjf|tse|justica federal|conselho da justica federal|tribunal superior eleitoral|corregedor|corregedoria)\b/;
+  const nonJudicialContext=/\b(ator|atriz|novela|personagem|elenco|dramaturgia|telenovela|cantor|artista|celebridade|candidato|candidata|deputado|deputada|vereador|vereadora)\b/;
   return STJ_MINISTERS.some(m=>m.terms.some(term=>{
     const t=normalize(term).trim();
-    if(!t) return false;
-
-    // Termos de uma palavra continuam descartados quando são curtos/genéricos.
-    const words=t.split(/\s+/).filter(Boolean);
-    if(words.length<2 && t.length<7) return false;
-
-    let pos=n.indexOf(t);
-    while(pos!==-1){
-      const start=Math.max(0,pos-260);
-      const end=Math.min(n.length,pos+t.length+260);
-      const window=n.slice(start,end);
-
-      // Contexto jurídico próximo confirma que se trata do ministro.
-      if(legalContext.test(window)) return true;
-
-      // Contexto explicitamente não jurídico reforça o descarte do homônimo.
-      // Sem contexto jurídico, a ocorrência nunca é aceita de qualquer forma.
-      if(nonJudicialContext.test(window)){
-        pos=n.indexOf(t,pos+t.length);
-        continue;
+    if(!t || t.split(/\s+/).length<2) return false;
+    const rx=new RegExp('\\b'+escapeRegExp(t)+'\\b','g');
+    let match;
+    while((match=rx.exec(n))){
+      const pos=match.index;
+      const context=n.slice(Math.max(0,pos-260),pos+t.length+260);
+      if(m.name==='Humberto Martins'){
+        const explicit=/\b(ministro|magistrado|desembargador)\s+humberto martins\b|\bhumberto martins\s*,?\s*(ministro|magistrado|desembargador)\b/.test(context);
+        if(explicit) return true;
+        if(nonJudicialContext.test(context)) continue;
       }
-
-      pos=n.indexOf(t,pos+t.length);
+      if(legalContext.test(context)) return true;
     }
     return false;
   }));
@@ -533,7 +538,7 @@ async function loadDirectFeed(feed) {
   try {
     const response = await fetch(feed.url, {
       headers: {
-        'User-Agent':'Mozilla/5.0 (compatible; CentralNoticias/3.22.4)',
+        'User-Agent':'Mozilla/5.0 (compatible; CentralNoticias/3.22.5)',
         'Accept':'application/rss+xml, application/xml, text/xml, */*'
       }
     });
@@ -724,7 +729,7 @@ async function getOriginalPublishedTime(url, fallback) {
       redirect: 'follow',
       signal: controller.signal,
       headers: {
-        'User-Agent':'Mozilla/5.0 (compatible; CentralNoticias/3.22.4)',
+        'User-Agent':'Mozilla/5.0 (compatible; CentralNoticias/3.22.5)',
         'Accept':'text/html,application/xhtml+xml'
       }
     });
@@ -918,7 +923,7 @@ function feedUrl(query) {
 async function loadFeed(query) {
   const response = await fetch(feedUrl(query), {
     headers: {
-      'User-Agent':'Mozilla/5.0 (compatible; CentralNoticias/3.22.4)',
+      'User-Agent':'Mozilla/5.0 (compatible; CentralNoticias/3.22.5)',
       'Accept':'application/rss+xml, application/xml, text/xml, */*'
     }
   });
@@ -1173,7 +1178,7 @@ async function getCoverInfo(newspaper, force=false) {
     const response = await fetch(newspaper.page, {
       redirect:'follow',
       headers:{
-        'User-Agent':'Mozilla/5.0 (compatible; CentralNoticias/3.22.4)',
+        'User-Agent':'Mozilla/5.0 (compatible; CentralNoticias/3.22.5)',
         'Accept':'text/html,application/xhtml+xml'
       }
     });
@@ -1228,7 +1233,7 @@ app.get('/api/cover-image/:id', async (req,res)=>{
     const response = await fetch(info.imageUrl, {
       redirect:'follow',
       headers:{
-        'User-Agent':'Mozilla/5.0 (compatible; CentralNoticias/3.22.4)',
+        'User-Agent':'Mozilla/5.0 (compatible; CentralNoticias/3.22.5)',
         'Referer':newspaper.page,
         'Accept':'image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8'
       }
@@ -1343,7 +1348,7 @@ app.post('/api/refresh',async(req,res)=>{
 });
 
 app.get('/api/status',(_,res)=>{
-  res.json({version:'3.22.4',now:new Date().toISOString(),modules:diagnostics});
+  res.json({version:'3.22.5',now:new Date().toISOString(),modules:diagnostics});
 });
 
 
@@ -2708,11 +2713,11 @@ app.get('/api/newsletter/:client/:period',async(req,res)=>{
   }
   res.json({client:client.id,clientName:client.name,period,text:lines.join('\n'),generatedAt:now.toISOString(),sections:sections.length,count:sections.reduce((n,s)=>n+s.items.length,0)});
 });
-app.get('/health',(_,res)=>res.json({ok:true,version:'3.22.4',now:new Date().toISOString()}));
+app.get('/health',(_,res)=>res.json({ok:true,version:'3.22.5',now:new Date().toISOString()}));
 app.get('*',(_,res)=>res.sendFile(path.join(__dirname,'public','index.html')));
 
 app.listen(PORT,()=>{
-  console.log(`Central de Notícias v3.22.4 ativa na porta ${PORT}`);
+  console.log(`Central de Notícias v3.22.5 ativa na porta ${PORT}`);
   ['stf','stj','judiciario','saude'].forEach(m=>fetchModule(m,true));
   setInterval(()=>['stf','stj','judiciario','saude'].forEach(m=>fetchModule(m,true)),CACHE_TTL_MS);
 });
