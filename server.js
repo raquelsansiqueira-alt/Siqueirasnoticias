@@ -10,7 +10,7 @@ const TZ = 'America/Sao_Paulo';
 const parser = new Parser({
   timeout: 20000,
   headers: {
-    'User-Agent': 'Mozilla/5.0 (compatible; CentralNoticias/3.22.6)',
+    'User-Agent': 'Mozilla/5.0 (compatible; CentralNoticias/3.22.8)',
     'Accept': 'application/rss+xml, application/xml, text/xml, */*'
   },
   customFields: {
@@ -356,7 +356,7 @@ function smartExpandedQueries(queries, context='geral'){
 
   // A cada atualização, consulta quatro veículos diferentes.
   // Assim cobrimos todos os veículos sem sobrecarregar o Render.
-  const domains=context==='stj' ? STJ_SMART_SITE_DOMAINS : SMART_SITE_DOMAINS;
+  const domains=['stj','saude'].includes(context) ? STJ_SMART_SITE_DOMAINS : SMART_SITE_DOMAINS;
   const siteCount=context==='stj' ? 7 : 4;
   const cursor=smartSiteCursor[context] || 0;
   for(let i=0;i<siteCount;i++){
@@ -452,7 +452,7 @@ async function getArticleText(url='', editorialOnly=false){
       redirect:'follow',
       signal:AbortSignal.timeout(5500),
       headers:{
-        'User-Agent':'Mozilla/5.0 (compatible; CentralNoticias/3.22.6)',
+        'User-Agent':'Mozilla/5.0 (compatible; CentralNoticias/3.22.8)',
         'Accept':'text/html,application/xhtml+xml'
       }
     });
@@ -624,7 +624,7 @@ async function loadDirectFeed(feed) {
   try {
     const response = await fetch(feed.url, {
       headers: {
-        'User-Agent':'Mozilla/5.0 (compatible; CentralNoticias/3.22.6)',
+        'User-Agent':'Mozilla/5.0 (compatible; CentralNoticias/3.22.8)',
         'Accept':'application/rss+xml, application/xml, text/xml, */*'
       }
     });
@@ -815,7 +815,7 @@ async function getOriginalPublishedTime(url, fallback) {
       redirect: 'follow',
       signal: controller.signal,
       headers: {
-        'User-Agent':'Mozilla/5.0 (compatible; CentralNoticias/3.22.6)',
+        'User-Agent':'Mozilla/5.0 (compatible; CentralNoticias/3.22.8)',
         'Accept':'text/html,application/xhtml+xml'
       }
     });
@@ -876,7 +876,7 @@ function sourceFromUrl(url='') {
 }
 
 function sourceFromUrlForModule(url='', module=''){
-  if(module !== 'stj') return sourceFromUrl(url);
+  if(!['stj','saude'].includes(module)) return sourceFromUrl(url);
   try {
     const host = new URL(url).hostname.toLowerCase().replace(/^www\./,'');
     const ordered = [...STJ_SOURCES].sort((a,b) =>
@@ -1009,7 +1009,7 @@ function feedUrl(query) {
 async function loadFeed(query) {
   const response = await fetch(feedUrl(query), {
     headers: {
-      'User-Agent':'Mozilla/5.0 (compatible; CentralNoticias/3.22.6)',
+      'User-Agent':'Mozilla/5.0 (compatible; CentralNoticias/3.22.8)',
       'Accept':'application/rss+xml, application/xml, text/xml, */*'
     }
   });
@@ -1264,7 +1264,7 @@ async function getCoverInfo(newspaper, force=false) {
     const response = await fetch(newspaper.page, {
       redirect:'follow',
       headers:{
-        'User-Agent':'Mozilla/5.0 (compatible; CentralNoticias/3.22.6)',
+        'User-Agent':'Mozilla/5.0 (compatible; CentralNoticias/3.22.8)',
         'Accept':'text/html,application/xhtml+xml'
       }
     });
@@ -1319,7 +1319,7 @@ app.get('/api/cover-image/:id', async (req,res)=>{
     const response = await fetch(info.imageUrl, {
       redirect:'follow',
       headers:{
-        'User-Agent':'Mozilla/5.0 (compatible; CentralNoticias/3.22.6)',
+        'User-Agent':'Mozilla/5.0 (compatible; CentralNoticias/3.22.8)',
         'Referer':newspaper.page,
         'Accept':'image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8'
       }
@@ -1411,7 +1411,11 @@ app.get('/api/stj/copy',async(req,res)=>{
 app.get('/api/config',(_,res)=>{
   res.json({
     sources:SOURCES.map(s=>s.name),
+    panelSources:Object.fromEntries(['stf','stj','geral','judiciario','saude'].map(module=>[module,
+      (['stj','saude'].includes(module)?STJ_SOURCES:SOURCES).map(({name,domains})=>({name,url:'https://'+domains[0]}))
+    ])),
     stjSources:STJ_SOURCES.map(s=>s.name),
+    healthSources:STJ_SOURCES.map(s=>s.name),
     ministers:MINISTERS.map(m=>({name:m.name,label:m.label})),
     stjMinisters:STJ_MINISTERS.map(m=>({name:m.name,label:m.label,president:Boolean(m.president)})),
     healthFilters:Object.keys(HEALTH_FILTERS)
@@ -1434,7 +1438,7 @@ app.post('/api/refresh',async(req,res)=>{
 });
 
 app.get('/api/status',(_,res)=>{
-  res.json({version:'3.22.6',now:new Date().toISOString(),modules:diagnostics});
+  res.json({version:'3.22.8',now:new Date().toISOString(),modules:diagnostics});
 });
 
 
@@ -2799,11 +2803,11 @@ app.get('/api/newsletter/:client/:period',async(req,res)=>{
   }
   res.json({client:client.id,clientName:client.name,period,text:lines.join('\n'),generatedAt:now.toISOString(),sections:sections.length,count:sections.reduce((n,s)=>n+s.items.length,0)});
 });
-app.get('/health',(_,res)=>res.json({ok:true,version:'3.22.6',now:new Date().toISOString()}));
+app.get('/health',(_,res)=>res.json({ok:true,version:'3.22.8',now:new Date().toISOString()}));
 app.get('*',(_,res)=>res.sendFile(path.join(__dirname,'public','index.html')));
 
 app.listen(PORT,()=>{
-  console.log(`Central de Notícias v3.22.6 ativa na porta ${PORT}`);
+  console.log(`Central de Notícias v3.22.8 ativa na porta ${PORT}`);
   ['stf','stj','judiciario','saude'].forEach(m=>fetchModule(m,true));
   setInterval(()=>['stf','stj','judiciario','saude'].forEach(m=>fetchModule(m,true)),CACHE_TTL_MS);
 });

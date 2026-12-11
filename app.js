@@ -53,6 +53,7 @@ async function loadConfig(){
   const res = await fetch('/api/config');
   config = await res.json();
   document.querySelector('#sourcesText').textContent = config.sources.join(', ') + '.';
+  renderHomeSources();
 
   ministerFilters.addEventListener('click', e=>{
     const btn = e.target.closest('.filter');
@@ -96,8 +97,49 @@ function renderMinisterFilters(){
 }
 
 
+// Histórico por painel e filtro, para não confundir troca de filtro com atualização.
+const newsHistory = new Map();
+let newsRequest = 0;
+function newsScope(){
+  return JSON.stringify([currentModule,currentSearchValue(),currentMinister,ministerFilters.dataset.tag || '',currentGeneralFilter]);
+}
+function newsKey(n){
+  try {
+    const u = new URL(n.url);
+    u.hash = '';
+    for(const k of [...u.searchParams.keys()]) if(/^utm_|^(gclid|fbclid|ocid)$/i.test(k)) u.searchParams.delete(k);
+    return u.href;
+  } catch { return String(n.url || `${n.source}|${n.title}`); }
+}
+function trackNews(items, scope){
+  const storageKey = 'news-history-v1:' + scope;
+  let state = newsHistory.get(scope);
+  if(!state){
+    try { state = JSON.parse(localStorage.getItem(storageKey)); } catch {}
+  }
+  const keys = [...new Set(items.map(newsKey))];
+  if(!state || !Array.isArray(state.seen) || !Array.isArray(state.latest)){
+    state = {seen:keys,latest:[]};
+  }else{
+    const seen = new Set(state.seen);
+    const fresh = keys.filter(k=>!seen.has(k));
+    if(fresh.length) state.latest = fresh;
+    state.seen = [...new Set([...state.seen,...keys])].slice(-5000);
+  }
+  newsHistory.set(scope,state);
+  try { localStorage.setItem(storageKey,JSON.stringify(state)); } catch {}
+  return new Set(state.latest);
+}
+function updateSourcesText(){
+  const el = document.querySelector('#sourcesText');
+  const sources = currentModule === 'stj' ? config.stjSources : currentModule === 'saude' ? config.healthSources : config.sources;
+  if(el && Array.isArray(sources)) el.textContent = sources.join(', ') + '.';
+}
 async function loadNews(){
   if(!currentModule) return;
+  const request = ++newsRequest;
+  const scope = newsScope();
+  updateSourcesText();
   loading.classList.remove('hidden');
   try{
     // A atualização automática usa somente o valor realmente digitado pelo usuário.
@@ -114,26 +156,37 @@ async function loadNews(){
       res = await fetch(`/api/news?module=${currentModule}&q=${q}&minister=${minister}&tag=${tag}`);
     }
 
+    if(!res.ok) throw new Error('Falha na coleta');
     const items = await res.json();
+    if(request !== newsRequest || scope !== newsScope()) return;
+    if(!Array.isArray(items)) throw new Error('Resposta inválida');
     document.querySelector('#lastUpdate').textContent =
       new Intl.DateTimeFormat('pt-BR',{dateStyle:'short',timeStyle:'medium',timeZone:'America/Sao_Paulo'}).format(new Date());
-    render(Array.isArray(items) ? items : []);
+    render(items, trackNews(items, scope));
   }catch(err){
+    if(request !== newsRequest || scope !== newsScope()) return;
     list.innerHTML = `<div class="empty">Não foi possível buscar as notícias agora. Tente novamente em instantes.</div>`;
   }finally{
-    loading.classList.add('hidden');
+    if(request === newsRequest) loading.classList.add('hidden');
   }
 }
 
-function render(items){
+function render(items, latest = new Set()){
+  const fresh = items.filter(n=>latest.has(newsKey(n)));
+  const previous = items.filter(n=>!latest.has(newsKey(n)));
+  items = [...fresh,...previous];
   if(!items.length){
     list.innerHTML = `<div class="empty">Nenhuma notícia encontrada neste filtro.</div>`;
     return;
   }
-  list.innerHTML = items.map((n,i) => `
+  const header = fresh.length ? `<div role="status" style="grid-column:1/-1;padding:10px 0;color:#16803c;font-weight:700">${fresh.length} ${fresh.length===1?'nova notícia':'novas notícias'}</div>` : '';
+  const separator = `<div style="grid-column:1/-1;display:flex;align-items:center;gap:12px;margin:12px 0;font-size:12px;font-weight:700"><span style="flex:1;border-top:1px solid #94a3b8"></span>NOTÍCIAS ANTERIORES<span style="flex:1;border-top:1px solid #94a3b8"></span></div>`;
+  list.innerHTML = header + items.map((n,i) => `
+    ${fresh.length && i===fresh.length ? separator : ''}
     <article class="news-card">
       <div class="news-meta"><strong>${escapeHtml(n.source)}</strong><span>•</span><span>${brDate(n.publishedAt)}</span></div>
       <h3>${escapeHtml(n.title)}</h3>
+      ${latest.has(newsKey(n)) ? '<span style="color:#16803c;font-weight:700;font-size:12px">● Nova notícia</span>' : ''}
       ${n.summary ? `<p class="summary">${escapeHtml(n.summary.slice(0,260))}${n.summary.length>260?'…':''}</p>` : ''}
       <div class="tags">${(n.tags||[]).map(t=>`<span class="tag">${escapeHtml(t)}</span>`).join('')}</div>
       <div class="actions">
@@ -489,3 +542,39 @@ backFromNewsletter?.addEventListener('click',()=>{newsletterPanel.classList.remo
 newsletterLoginBtn?.addEventListener('click',async()=>{newsletterLoginBtn.disabled=true;newsletterLoginError.textContent='';try{const r=await fetch('/api/newsletter/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password:newsletterPassword.value})});const d=await r.json().catch(()=>({}));if(!r.ok){newsletterLoginError.textContent=d.error||'Não foi possível entrar.';return}setNewsletterToken(d.token);await loadNewsletterClients()}catch(e){newsletterLoginError.textContent='Não foi possível entrar agora.'}finally{newsletterLoginBtn.disabled=false}});
 newsletterPassword?.addEventListener('keydown',e=>{if(e.key==='Enter')newsletterLoginBtn?.click()});
 newsletterClientGrid?.addEventListener('click',async e=>{const b=e.target.closest('[data-newsletter-client]');if(!b)return;b.disabled=true;const old=b.textContent;b.textContent='Gerando...';try{const r=await fetch(`/api/newsletter/${encodeURIComponent(b.dataset.newsletterClient)}/${encodeURIComponent(b.dataset.newsletterPeriod)}`,{headers:newsletterHeaders()});if(r.status===401){setNewsletterToken('');showNewsletterLogin('Sua sessão expirou. Digite a senha novamente.');return}const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||'Não foi possível gerar a newsletter.');moduleBulletinTitle.textContent=`Newsletter • ${d.clientName}`;moduleBulletinGenerated.textContent=`${d.count||0} matéria(s)`;moduleBulletinText.value=d.text||'';moduleBulletinModal.hidden=false}catch(err){alert(err.message||'Não foi possível gerar a newsletter.')}finally{b.disabled=false;b.textContent=old}});
+
+
+// Fontes cadastradas por painel, derivadas da configuração do servidor.
+function renderHomeSources(){
+  if(!home || !config.panelSources) return;
+  document.getElementById('homePanelSources')?.remove();
+  const section=document.createElement('section');
+  section.id='homePanelSources';
+  section.style.cssText='margin:24px auto;max-width:1100px;width:100%;text-align:left;';
+  const heading=document.createElement('h2');
+  heading.textContent='Fontes monitoradas por painel';
+  section.append(heading);
+  const intro=document.createElement('p');
+  intro.textContent='Consulte os veículos cadastrados em cada painel. A coleta depende da disponibilidade e indexação das matérias.';
+  section.append(intro);
+  const descriptions={stf:'STF, CNJ e ministros',stj:'STJ, ministros, CJF e TSE',geral:'Principais notícias do Brasil e do mundo',judiciario:'Notícias do Poder Judiciário',saude:'Saúde, medicina, SUS, Anvisa e planos de saúde'};
+  const names={stf:'STF',stj:'STJ',geral:'Giro de Notícias',judiciario:'Judiciário',saude:'Saúde'};
+  for(const key of Object.keys(names)){
+    const sources=[...(config.panelSources[key]||[])].sort((a,b)=>a.name.localeCompare(b.name,'pt-BR'));
+    const details=document.createElement('details');
+    details.style.cssText='border:1px solid currentColor;border-radius:10px;padding:12px 16px;margin:10px 0;';
+    const summary=document.createElement('summary');
+    summary.style.cssText='cursor:pointer;font-weight:600;';
+    summary.textContent=`${names[key]} — ${sources.length} veículos cadastrados`;
+    const desc=document.createElement('p'); desc.textContent=descriptions[key];
+    const ul=document.createElement('ul');
+    ul.style.cssText='display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px 20px;padding-left:20px;';
+    for(const source of sources){
+      const li=document.createElement('li'); const link=document.createElement('a');
+      link.textContent=source.name; link.href=source.url; link.target='_blank'; link.rel='noopener noreferrer';
+      link.style.color='inherit'; li.append(link); ul.append(li);
+    }
+    details.append(summary,desc,ul); section.append(details);
+  }
+  home.append(section);
+}
