@@ -189,10 +189,16 @@ function render(items, latest = new Set()){
   const separator = `<div style="grid-column:1/-1;display:flex;align-items:center;gap:12px;margin:12px 0;font-size:12px;font-weight:700"><span style="flex:1;border-top:1px solid #94a3b8"></span>NOTÍCIAS ANTERIORES<span style="flex:1;border-top:1px solid #94a3b8"></span></div>`;
   list.innerHTML = header + items.map((n,i) => `
     ${fresh.length && i===fresh.length ? separator : ''}
-    <article class="news-card">
-      <div class="news-meta"><strong>${escapeHtml(n.source)}</strong><span>•</span><span>${brDate(n.publishedAt)}</span></div>
+    <article class="news-card" style="${clientState().read.includes(newsKey(n))?'background:#f1f3f5;':''}">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
+        <div class="news-meta"><strong>${escapeHtml(n.source)}</strong><span>•</span><span>${brDate(n.publishedAt)}</span></div>
+        <div style="display:flex;align-items:center;gap:6px;margin-left:auto;flex-shrink:0">
+          <label title="Selecionar notícia" style="display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;cursor:pointer"><input type="checkbox" aria-label="Selecionar notícia" data-select="${i}" ${clientState().selected.includes(newsKey(n))?'checked':''} style="width:17px;height:17px;margin:0;cursor:pointer"></label>
+          <button type="button" data-client-action="favorite" data-index="${i}" aria-pressed="${Boolean(clientState().favorites[newsKey(n)])}" aria-label="${clientState().favorites[newsKey(n)]?'Remover dos favoritos':'Favoritar notícia'}" title="${clientState().favorites[newsKey(n)]?'Remover dos favoritos':'Favoritar notícia'}" style="display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;padding:0;border:0;background:transparent;cursor:pointer;color:${clientState().favorites[newsKey(n)]?'#b8860b':'#74777c'}"><svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="${clientState().favorites[newsKey(n)]?'currentColor':'none'}" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-3-5.6 3 1.1-6.2L3 9.6l6.2-.9z"/></svg></button>
+          <button type="button" data-client-action="read" data-index="${i}" aria-pressed="${clientState().read.includes(newsKey(n))}" aria-label="${clientState().read.includes(newsKey(n))?'Marcar como não lida':'Marcar como lida'}" title="${clientState().read.includes(newsKey(n))?'Marcar como não lida':'Marcar como lida'}" style="display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;padding:0;border:0;background:transparent;cursor:pointer;color:${clientState().read.includes(newsKey(n))?'#16803c':'#74777c'}"><svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m3 12 5 5L19 6M13 17l9-9"/></svg></button>
+        </div>
+      </div>
       <h3>${escapeHtml(n.title)}</h3>
-      <div class="actions"><label><input type="checkbox" data-select="${i}" ${clientState().selected.includes(newsKey(n))?"checked":""}> Selecionar</label><button data-client-action="favorite" data-index="${i}">${clientState().favorites[newsKey(n)]?"★ Favorita":"☆ Favoritar"}</button><button data-client-action="read" data-index="${i}">${clientState().read.includes(newsKey(n))?"Lida — desfazer":"Marcar como lida"}</button></div>
       ${latest.has(newsKey(n)) ? '<span style="color:#16803c;font-weight:700;font-size:12px">● Nova notícia</span>' : ''}
       ${n.summary ? `<p class="summary">${escapeHtml(n.summary.slice(0,260))}${n.summary.length>260?'…':''}</p>` : ''}
       <div class="tags">${(n.tags||[]).map(t=>`<span class="tag">${escapeHtml(t)}</span>`).join('')}</div>
